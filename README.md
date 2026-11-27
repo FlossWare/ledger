@@ -10,6 +10,34 @@ It allows independent projects to preserve canonical history and reconstruct the
 
 The authoritative contract is [Ledger v1 Specification](specification/v1.md). The [Architecture Overview](docs/architecture.md) explains the boundaries and design constraints behind that contract.
 
+## Live deployment — stream reference
+
+The live ledger runs at `~/.FlossWare/ledger/` (append-only JSONL; the
+data never leaves the machine — prompts and session content are PII).
+This table is the operational stream map, maintained alongside the
+specification:
+
+| Stream | Producer | One row per | Identity key |
+|---|---|---|---|
+| `session-events/` | claude-code hooks | session end / hook event | `event_id` |
+| `turns/` | claude-transcripts | assistant API response (metadata only) | `event_id` |
+| `ops/` | services + ops tooling | operational event | `event_id` |
+| `scrape/` | harvest scrapers | fetched document (provenance → corpus record) | `url` |
+| `outcomes/` | learning service | task outcome (Thompson reward signal) | `outcome_id` |
+| `prompts/` | claude-code hooks | user prompt (mode 0600) | `event_id` |
+| `ingest-queue/` | multipass ingestion | queued work item | `item_id` |
+| `bulk-ingest/` | bulk_ingest.py | per-item ingest result (ledger dedupe) | `content_sha256` |
+| `searches/` | retrieval services | search request/result summary | `event_id` |
+| `signals/` | satisfaction / feedback tools | quality signal | `event_id` |
+| `reviews/` | CE review CLI | review worker/arbiter invocation + decision | `review_id` |
+| `selections/` | Thompson router | model selection decision | `selection_id` |
+| `crews/`, `interactions/`, `sweeps/`, `meta/`, `anomalies/`, `tools/` | various | crew runs, cross-session interactions, sweeps, ledger metadata, anomaly detections, tool invocations | per-stream |
+
+Writers append; they do not edit or delete rows. Corrections are new
+rows. `event_id`/`url` are identity keys — writers skip rows whose key
+already exists. Derived data (indexes, vector stores, manifests) is
+never stored here; it is rebuildable from these files.
+
 ## Core principles
 
 - The specification is authoritative; implementations conform to it.
