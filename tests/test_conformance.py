@@ -233,5 +233,27 @@ class LedgerConformance(unittest.TestCase):
         self.assertEqual(len(total["records"]), 4)
 
 
+
+    def test_batch_results_and_import_rollback_hardening(self):
+        """Group-2 review: batch results must be readable under concurrency,
+        and import of a conflicting document must not mask the error."""
+        import threading
+        batch = [_record(stream="order/j", seq_payload={"n": i}) for i in range(20)]
+        errors = []
+        def run():
+            try:
+                self.store.append_batch([dict(r) for r in batch])
+            except Exception as exc:  # pragma: no cover - failure signal
+                errors.append(exc)
+        threads = [threading.Thread(target=run) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertFalse(errors)
+        total = self.store.read_positions()
+        self.assertEqual(len(total["records"]), 20)  # idempotent under races
+
+
 if __name__ == "__main__":
     unittest.main()

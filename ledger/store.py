@@ -170,7 +170,10 @@ class SqliteLedgerStore:
                 if self._conn.in_transaction:
                     self._conn.execute("ROLLBACK")
                 raise
-        return [self._by_id(r["record_id"]) for r in records]
+            # Results are read inside the lock (group-2 review finding):
+            # the shared connection is never touched after its release.
+            results = [self._by_id(r["record_id"]) for r in records]
+        return results
 
     # --------------------------------------------------------------- read
 
@@ -352,8 +355,14 @@ class SqliteLedgerStore:
                         "SELECT client_content FROM ledger_records "
                         "WHERE record_id = ?", (record["record_id"],)
                     ).fetchone()
+                    # Same canonicalization as core.client_content, with
+                    # the same defaults, so a later append retry of an
+                    # imported record compares equal content (group-2
+                    # verification item).
                     local_content = json.dumps(
-                        {field: record.get(field) for field in (
+                        {field: record.get(field, 1 if field == "event_version"
+                                           else {} if field == "metadata" else None)
+                         for field in (
                             "record_id", "namespace", "stream_id",
                             "event_type", "event_version", "occurred_at",
                             "payload", "metadata")},
@@ -396,6 +405,7 @@ class SqliteLedgerStore:
                     imported += 1
                 self._conn.execute("COMMIT")
             except Exception:
-                self._conn.execute("ROLLBACK")
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
                 raise
         return {"ok": True, "imported": imported, "already_present": skipped}
