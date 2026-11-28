@@ -110,12 +110,14 @@ class SqliteLedgerStore:
                      json.dumps(record["payload"], sort_keys=True),
                      json.dumps(record["metadata"], sort_keys=True),
                      None, client_content(record)))
+                result = self._by_id(record["record_id"])
                 self._conn.execute("COMMIT")
             except Exception:
                 if self._conn.in_transaction:
                     self._conn.execute("ROLLBACK")
                 raise
-        result = self._by_id(record["record_id"])
+        # result was read inside the lock: the shared connection is never
+        # touched after releasing it (review finding, group 1, 2026-11-28)
         return {**result, "_existing": False}
 
     def append_batch(self, bodies: list[Any]) -> list[dict[str, Any]]:
@@ -137,10 +139,15 @@ class SqliteLedgerStore:
                         "SELECT client_content FROM ledger_records "
                         "WHERE record_id = ?", (record["record_id"],)).fetchone()
                     if row is not None:
-                        raise LedgerError(
-                            "record_id_conflict",
-                            "The record ID already exists with different content.",
-                            409, {"record_id": record["record_id"]})
+                        # Same idempotency rule as append(): identical retry
+                        # records are skipped, conflicting content is rejected
+                        # (review finding, group 1, 2026-11-28).
+                        if row[0] != client_content(record):
+                            raise LedgerError(
+                                "record_id_conflict",
+                                "The record ID already exists with different content.",
+                                409, {"record_id": record["record_id"]})
+                        continue  # identical retry: already committed
                     key = (record["namespace"], record["stream_id"])
                     if key not in sequences:
                         sequences[key] = self._conn.execute(

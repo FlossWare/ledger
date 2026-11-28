@@ -219,3 +219,20 @@ class LedgerConformance(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_batch_append_idempotent_retry(self):
+        """Group-1 review finding: retrying a committed batch must not fail;
+        identical records skip, conflicting content rejects."""
+        batch = [_record(stream="order/i", seq_payload={"n": i}) for i in range(3)]
+        first = self.store.append_batch([dict(r) for r in batch])
+        self.assertEqual(len(first), 3)
+        retry = self.store.append_batch([dict(r) for r in batch])
+        self.assertEqual(len(retry), 3)  # same records returned, no error
+        total = self.store.read_positions()
+        self.assertEqual(len(total["records"]), 3)  # no duplicates
+        # Mixed retry: two identical + one new
+        batch[2] = _record(stream="order/i", seq_payload={"n": "new"})
+        mixed = self.store.append_batch(batch)
+        self.assertEqual(len(mixed), 3)
+        total = self.store.read_positions()
+        self.assertEqual(len(total["records"]), 4)
