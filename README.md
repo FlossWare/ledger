@@ -63,3 +63,11 @@ Ledger is not a message broker, workflow engine, distributed log platform, ORM, 
 ## Implementations
 
 No implementation is part of the initial specification baseline. Implementations will be developed only after the v1 contract has been reviewed and stabilized.
+
+## Realizations
+
+- [ledger-python](https://github.com/FlossWare/ledger-python) — the Python
+  language layer: envelope validation, canonical semantics, and the
+  storage-agnostic HTTP adapter
+- [ledger-python-sqlite](https://github.com/FlossWare/ledger-python-sqlite) —
+  SQLite persistence on the Python layer
